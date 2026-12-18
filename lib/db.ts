@@ -1,8 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import path from "path";
+import fs from "fs";
 import bcrypt from "bcryptjs";
 
-const dbPath = path.join(process.cwd(), "hr.db");
+// On Vercel the project folder is read-only, so the database lives in /tmp.
+// It is filled from demo/seed.sql and resets when the server restarts.
+const onVercel = !!process.env.VERCEL;
+const dbPath = onVercel ? "/tmp/hr.db" : path.join(process.cwd(), "hr.db");
+const freshDemo = onVercel && !fs.existsSync(dbPath);
 const db = new DatabaseSync(dbPath);
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
@@ -178,6 +183,17 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TEXT DEFAULT (datetime('now'))
 );
 `);
+
+if (freshDemo) {
+  const seedFile = path.join(process.cwd(), "demo", "seed.sql");
+  if (fs.existsSync(seedFile)) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec("BEGIN");
+    db.exec(fs.readFileSync(seedFile, "utf8"));
+    db.exec("COMMIT");
+    db.exec("PRAGMA foreign_keys = ON");
+  }
+}
 
 // Seed company settings (singleton row)
 const settingsExist = db.prepare("SELECT id FROM company_settings WHERE id = 1").get();
